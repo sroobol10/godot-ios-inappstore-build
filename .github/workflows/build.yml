@@ -1,0 +1,41 @@
+name: build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  inappstore:
+    runs-on: macos-15
+    timeout-minutes: 300
+    env:
+      GODOT_TAG: 4.7-stable
+    steps:
+      - name: Get the plugins and the engine
+        run: |
+          git clone --recursive https://github.com/godotengine/godot-ios-plugins.git plugins
+          cd plugins/godot
+          git fetch --tags --depth 1 origin "refs/tags/$GODOT_TAG:refs/tags/$GODOT_TAG"
+          git checkout "$GODOT_TAG"
+      - name: Install scons
+        run: python3 -m pip install --break-system-packages scons
+      - name: Build Godot for iOS (for its headers)
+        working-directory: plugins/godot
+        run: scons platform=ios target=editor
+      - name: Build the plugin
+        working-directory: plugins
+        run: |
+          ./scripts/generate_xcframework.sh inappstore release 4.0
+          ./scripts/generate_xcframework.sh inappstore release_debug 4.0
+          mkdir -p ../out/inappstore
+          cp plugins/inappstore/inappstore.gdip ../out/inappstore/
+          cp -R bin/inappstore.release.xcframework ../out/inappstore/inappstore.release.xcframework
+          cp -R bin/inappstore.release_debug.xcframework ../out/inappstore/inappstore.debug.xcframework
+          (cd godot && git rev-parse HEAD) > ../out/inappstore/godot_commit.txt
+          git rev-parse HEAD > ../out/inappstore/plugins_commit.txt
+          ls -R ../out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inappstore
+          path: out/inappstore
